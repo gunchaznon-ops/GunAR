@@ -44,6 +44,7 @@ button:disabled{opacity:.5}
 #zoom{bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:6px}
 #zoom button{width:auto;min-width:48px;white-space:nowrap;padding:10px 0;background:#081321bb;font-weight:700}
 #zoom button.sel{background:var(--cyan);color:#081321;text-shadow:none}
+#gun{inset:0;width:100%;height:100%;pointer-events:none}
 </style>
 </head>
 <body>
@@ -72,6 +73,7 @@ button:disabled{opacity:.5}
 <button id="full">⛶ เต็มจอ</button>
 
 <div id="hud">
+  <canvas id="gun"></canvas>
   <canvas id="fx"></canvas>
   <div id="flash"></div>
   <div id="top"></div>
@@ -88,6 +90,8 @@ button:disabled{opacity:.5}
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const MAX=17, DMG=10;
@@ -214,7 +218,7 @@ function shoot(){
   const now=Date.now();
   if(!started||me.hp<=0||reloading||now-lastShot<200) return;
   if(ammo<=0) return reload();
-  lastShot=now; ammo--; tracer();
+  lastShot=now; ammo--; kick=1; tracer();
   noise(.25,2500,.9); beep(90,.12); navigator.vibrate?.(40);
   const t=findTarget();
   if(t){ send({t:'hit',to:t.id}); beep(1200,.08,.08); say('โดน '+t.p.name); }
@@ -223,7 +227,7 @@ function shoot(){
 }
 function reload(){
   if(reloading||ammo===MAX) return;
-  reloading=true; noise(.08,5000,.5); beep(300,.05,.9); beep(500,.08,1.6); say('กำลังรีโหลด…');
+  reloading=true; reloadStart=performance.now(); noise(.08,5000,.5); beep(300,.05,.9); beep(500,.08,1.6); say('กำลังรีโหลด…');
   setTimeout(()=>{ammo=MAX;reloading=false;draw();},1800);
 }
 function damage(from){
@@ -280,7 +284,7 @@ async function start(kind){
     if(kind!=='solo'){ say('กำลังเชื่อมต่อ…'); await openRoom(kind==='join'?code:null); }
     started=true; $('menu').style.display='none'; $('hud').style.display='block';
     navigator.wakeLock?.request('screen').catch(()=>{});
-    detect(); setInterval(()=>{ for(const id in others) if(Date.now()-others[id].seen>15000) delete others[id]; sendState(); draw(); },700); draw();
+    loadGun(); detect(); setInterval(()=>{ for(const id in others) if(Date.now()-others[id].seen>15000) delete others[id]; sendState(); draw(); },700); draw();
   }catch(e){
     closeRoom();
     say(e.name==='NotAllowedError'?'ต้องอนุญาตให้ใช้กล้องก่อน':e.message);
@@ -329,6 +333,40 @@ async function setZoom(z){
 }
 document.querySelectorAll('#zoom [data-z]').forEach(b=>b.onclick=()=>setZoom(+b.dataset.z));
 
+/* gun model (gun.glb) */
+let kick=0, reloadStart=0, gunCam, muzzle;
+function loadGun(){
+  if(!window.THREE?.GLTFLoader) return say('โหลดระบบโมเดลปืนไม่ได้');
+  const renderer=new THREE.WebGLRenderer({canvas:$('gun'),alpha:true,antialias:true});
+  renderer.outputEncoding=THREE.sRGBEncoding;
+  renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+  const scene=new THREE.Scene(); gunCam=new THREE.PerspectiveCamera(50,2,.05,10);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x555566,1.1));
+  const sun=new THREE.DirectionalLight(0xffffff,.8); sun.position.set(-1,2,1); scene.add(sun);
+  const holder=new THREE.Group(), turn=new THREE.Group(), level=new THREE.Group();
+  turn.rotation.y=-Math.PI/2;   // muzzle forward
+  level.rotation.z=.28;         // barrel flat
+  turn.add(level); holder.add(turn); holder.scale.setScalar(.62); scene.add(holder);
+  muzzle=new THREE.Object3D(); muzzle.position.set(-.48,.18,-.04); level.add(muzzle);
+  new THREE.GLTFLoader().load('gun.glb',g=>{ g.scene.position.y=-.45; level.add(g.scene); },undefined,
+    ()=>say('ไม่พบไฟล์ gun.glb ให้อัปโหลดไว้ที่เดียวกับ index.html'));
+  let w=0,h=0;
+  (function frame(t){
+    requestAnimationFrame(frame);
+    if(w!==innerWidth||h!==innerHeight){ w=innerWidth; h=innerHeight; renderer.setSize(w,h,false); gunCam.aspect=w/h; gunCam.updateProjectionMatrix(); }
+    const r=reloading?Math.sin(Math.PI*Math.min(1,(t-reloadStart)/1800)):0;
+    kick*=.82;
+    holder.position.set(.26+Math.sin(t/900)*.004, -.24+Math.sin(t/600)*.006-r*.22, -.92+kick*.07);
+    holder.rotation.set(.08+kick*.22-r*.6, .12, r*.7);
+    renderer.render(scene,gunCam);
+  })(0);
+}
+function muzzlePoint(w,h){
+  if(!muzzle) return [w*.72,h*.92];
+  const v=muzzle.getWorldPosition(new THREE.Vector3()).project(gunCam);
+  return [(v.x+1)/2*w,(1-v.y)/2*h];
+}
+
 /* bullet path */
 let shots=[], drawing=false;
 function tracer(){ shots.push(performance.now()); if(!drawing){ drawing=true; requestAnimationFrame(animate); } }
@@ -337,7 +375,8 @@ function animate(now){
   shots=shots.filter(t=>now-t<160);
   for(const t of shots){
     const p=Math.max(0,Math.min(1,(now-t)/120)), tail=Math.max(0,p-.35);
-    const at=k=>[w*.72+(w*.5-w*.72)*k, h*.92+(h*.5-h*.92)*k];
+    const [mx,my]=muzzlePoint(w,h);
+    const at=k=>[mx+(w*.5-mx)*k, my+(h*.5-my)*k];
     g.lineCap='round'; g.shadowColor='#ff9a20'; g.shadowBlur=14;
     g.strokeStyle='#ffe27a'; g.lineWidth=7*(1-p*.7);
     g.beginPath(); g.moveTo(...at(tail)); g.lineTo(...at(p)); g.stroke();
