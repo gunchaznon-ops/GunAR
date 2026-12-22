@@ -72,6 +72,9 @@ nav button.sel{border-color:#ffb321;color:#ffb321}
 #full{top:6px}
 body.play #full{top:70px}
 #status{min-height:18px;font-size:13px;color:#ffcf6e}
+#aim{position:absolute;right:calc(22px + var(--r));bottom:126px;width:auto;min-width:94px;background:#081321cc;border-color:var(--cyan)}
+#aim.sel{background:#e79a0c;color:#111;text-shadow:none}
+#scope{inset:0;display:none;pointer-events:none;background:linear-gradient(#000 0 0) center/100% 1px no-repeat,linear-gradient(#000 0 0) center/1px 100% no-repeat,radial-gradient(circle at center,#0000 0 38vh,#000 39vh)}
 </style>
 </head>
 <body>
@@ -82,7 +85,7 @@ body.play #full{top:70px}
   <div class="page sel" id="home">
     <div class="row">
       <input id="name" placeholder="ชื่อผู้เล่น" maxlength="10">
-      <select id="mode"><option value="ai">กล้อง AI (ระยะใกล้)</option><option value="gps">GPS + เข็มทิศ (กลางแจ้ง)</option></select>
+      <select id="mode"><option value="mix">ผสม: กล้อง + GPS</option><option value="ai">กล้อง AI (ระยะใกล้)</option><option value="gps">GPS + เข็มทิศ (กลางแจ้ง)</option></select>
       <input id="code" placeholder="รหัสห้อง" maxlength="6" autocapitalize="characters">
     </div>
     <div class="modes">
@@ -109,10 +112,12 @@ body.play #full{top:70px}
   <canvas id="drones" style="inset:0;pointer-events:none"></canvas>
   <canvas id="gun"></canvas>
   <canvas id="fx"></canvas>
+  <div id="scope"></div>
   <div id="flash"></div>
   <div id="top"></div>
   <div id="cross"></div>
   <div id="hit"></div>
+  <button id="aim">เล็ง</button>
   <button id="swap"></button>
   <div id="hp"></div>
   <div id="ammo"></div>
@@ -131,11 +136,11 @@ body.play #full{top:70px}
 <script>
 const $=id=>document.getElementById(id);
 const WEAPONS=[
- {id:'pistol',name:'ปืนพก',dmg:10,delay:220,mag:17,load:1800,snd:[.22,2500,.9]},
- {id:'ak',name:'AK',dmg:12,delay:140,mag:30,load:2400,snd:[.2,1600,1.2]},
- {id:'smg',name:'SMG',dmg:7,delay:90,mag:35,load:2000,snd:[.1,3200,.8]},
- {id:'shotgun',name:'ลูกซอง',dmg:30,delay:850,mag:6,load:2600,snd:[.45,900,1.4]},
- {id:'sniper',name:'สไนเปอร์',dmg:50,delay:1400,mag:5,load:3000,snd:[.6,1300,1.5]}];
+ {id:'pistol',scope:1.25,name:'ปืนพก',dmg:10,delay:220,mag:17,load:1800,snd:[.22,2500,.9]},
+ {id:'ak',scope:1.5,name:'AK',dmg:12,delay:140,mag:30,load:2400,snd:[.2,1600,1.2]},
+ {id:'smg',scope:1.35,name:'SMG',dmg:7,delay:90,mag:35,load:2000,snd:[.1,3200,.8]},
+ {id:'shotgun',scope:1.2,name:'ลูกซอง',dmg:30,delay:850,mag:6,load:2600,snd:[.45,900,1.4]},
+ {id:'sniper',scope:4,name:'สไนเปอร์',dmg:50,delay:1400,mag:5,load:3000,snd:[.6,1300,1.5]}];
 const ART={
  pistol:'M22 14H92V26H62L56 30H50L44 52H28L34 28L22 24Z',
  ak:'M4 22L30 18H70V15H74V19H116V24H86V28H66Q70 44 82 50L72 54Q58 42 56 28H48L44 42H36L38 28L4 36Z',
@@ -242,7 +247,7 @@ const crop=document.createElement('canvas');
 let seenFull=[], seenMid=[], midTurn=false, fullAt=0, midAt=0;
 async function detect(){
   const v=$('cam');
-  if(model&&v.readyState>1&&mode==='ai'){
+  if(model&&v.readyState>1&&mode!=='gps'){
     try{
       let src=v, ox=0, oy=0, k=1;
       const mid=midTurn=!midTurn;
@@ -281,6 +286,8 @@ function findTarget(){
   if(scored[0]&&mate(scored[0])&&scored[0].off<25) return null;
   const foes=scored.filter(x=>!mate(x));
   if(mode==='ai') return aimedAtPerson()?foes[0]:null;
+  // hybrid: a person must be in the crosshair; direction is checked only when friends are far enough for GPS to mean something
+  if(mode==='mix') return aimedAtPerson()?foes.find(x=>x.off===999||x.dist<me.acc+x.p.acc+5||x.off<=35)||null:null;
   const t=foes[0];
   if(!t) return null;
   const cone=Math.min(30,8+Math.atan2(me.acc+t.p.acc,Math.max(t.dist,1))*180/Math.PI/3);
@@ -309,7 +316,7 @@ function reload(){
   reloadTimer=setTimeout(()=>{mags[gi]=w.mag;reloading=false;beep(500,.08);draw();},w.load);
 }
 function pick(i){
-  gi=i; clearTimeout(reloadTimer); reloading=false;
+  gi=i; if(aiming) setAim(false); clearTimeout(reloadTimer); reloading=false;
   document.querySelectorAll('#guns button').forEach((b,n)=>b.classList.toggle('sel',n===i));
   $('swap').textContent='⇄ '+gun().name;
   models.forEach((m,n)=>m.visible=n===i); muzzle=muzzles[i];
@@ -355,7 +362,7 @@ function damage(from,dmg){
   me.hp=Math.max(0,me.hp-dmg);
   noise(.3,500,1); navigator.vibrate?.(200);
   $('flash').style.opacity=.55; setTimeout(()=>$('flash').style.opacity=0,200);
-  if(!me.hp){ stopFire(); send({t:'kill',to:from}); $('dead').style.display='grid'; }
+  if(!me.hp){ setAim(false); stopFire(); send({t:'kill',to:from}); $('dead').style.display='grid'; }
   sendState();
 }
 
@@ -398,7 +405,7 @@ async function start(kind){
     await startSensors();
     if(!navigator.mediaDevices) throw new Error('กล้องใช้ได้เฉพาะเมื่อเปิดผ่านลิงก์ https');
     await openCam({facingMode:{ideal:'environment'}});
-    if(mode==='ai'){
+    if(mode!=='gps'){
       if(!window.cocoSsd) throw new Error('โหลด AI ไม่ได้ เช็กอินเทอร์เน็ต');
       say('กำลังโหลด AI…');
       model=model||await cocoSsd.load({base:'mobilenet_v2'}).catch(()=>cocoSsd.load({base:'lite_mobilenet_v2'}));
@@ -456,7 +463,7 @@ async function openCam(pick){
   $('cam').srcObject=await navigator.mediaDevices.getUserMedia({video:{...pick,width:{ideal:1920},height:{ideal:1080}}});
   const c=$('cam').srcObject.getVideoTracks()[0].getCapabilities?.().zoom;
   $('wide').hidden=!(c&&c.min<1);
-  await setZoom(1);
+  baseZoom=1; await setZoom(1);
 }
 $('fit').onclick=()=>{ const on=$('cam').style.objectFit!=='contain'; $('cam').style.objectFit=on?'contain':'cover'; $('fit').classList.toggle('sel',on); };
 $('lens').onclick=async()=>{
@@ -480,7 +487,7 @@ async function setZoom(z){
   $('cam').style.transform=`scale(${z/optical})`;
   document.querySelectorAll('#zoom [data-z]').forEach(b=>b.classList.toggle('sel',+b.dataset.z===z));
 }
-document.querySelectorAll('#zoom [data-z]').forEach(b=>b.onclick=()=>setZoom(+b.dataset.z));
+document.querySelectorAll('#zoom [data-z]').forEach(b=>b.onclick=()=>{ baseZoom=+b.dataset.z; setAim(false); });
 
 /* gun model (gun.glb) */
 let kick=0, reloadStart=0, gunCam, muzzle;
@@ -524,8 +531,8 @@ function loadGun(){
     if(w!==innerWidth||h!==innerHeight){ w=innerWidth; h=innerHeight; renderer.setSize(w,h,false); gunCam.aspect=w/h; gunCam.updateProjectionMatrix(); }
     const r=reloading?Math.sin(Math.PI*Math.min(1,(t-reloadStart)/1800)):0;
     kick*=.82;
-    holder.position.set(.26+Math.sin(t/900)*.004, -.24+Math.sin(t/600)*.006-r*.22, -.92+kick*.07);
-    holder.rotation.set(.08+kick*.22-r*.6, .12, r*.7);
+    holder.position.set((aiming?0:.26)+Math.sin(t/900)*.004, (aiming?-.29:-.24)+Math.sin(t/600)*.006-r*.22, -.92+kick*.07);
+    holder.rotation.set((aiming?0:.08)+kick*(aiming?.08:.22)-r*.6, aiming?0:.12, r*.7);
     renderer.render(scene,gunCam);
   })(0);
 }
@@ -534,6 +541,17 @@ function muzzlePoint(w,h){
   const v=muzzle.getWorldPosition(new THREE.Vector3()).project(gunCam);
   return [(v.x+1)/2*w,(1-v.y)/2*h];
 }
+
+/* aim down sights: zooms in; the sniper gets a scope */
+let aiming=false, baseZoom=1;
+function setAim(on){
+  aiming=on; $('aim').classList.toggle('sel',on);
+  const scoped=on&&gun().id==='sniper';
+  $('scope').style.display=scoped?'block':'none';
+  $('gun').style.opacity=scoped?0:1; $('cross').style.opacity=scoped?0:1;
+  setZoom(baseZoom*(on?gun().scope:1));
+}
+$('aim').onclick=()=>setAim(!aiming);
 
 /* bullet path */
 let shots=[], drawing=false;
