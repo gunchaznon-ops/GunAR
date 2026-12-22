@@ -40,6 +40,10 @@ button:disabled{opacity:.5}
 #full[hidden]{display:none}
 #turn{position:fixed;inset:0;z-index:7;background:var(--bg);display:none;place-content:center;text-align:center;font-size:22px;padding:24px}
 @media (orientation:portrait){#turn{display:grid}}
+#fx{inset:0;width:100%;height:100%;pointer-events:none}
+#zoom{bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:6px}
+#zoom button{width:52px;padding:10px 0;background:#081321bb;font-weight:700}
+#zoom button.sel{background:var(--cyan);color:#081321;text-shadow:none}
 </style>
 </head>
 <body>
@@ -68,12 +72,14 @@ button:disabled{opacity:.5}
 <button id="full">⛶ เต็มจอ</button>
 
 <div id="hud">
+  <canvas id="fx"></canvas>
   <div id="flash"></div>
   <div id="top"></div>
   <div id="cross"></div>
   <div id="hp"></div>
   <div id="ammo"></div>
   <div id="msg"></div>
+  <div id="zoom"><button data-z="1" class="sel">1x</button><button data-z="1.5">1.5x</button><button data-z="2">2x</button><button data-z="3">3x</button></div>
   <button class="btn" id="reload">รีโหลด</button>
   <button class="btn" id="fire">ยิง</button>
   <div id="dead"><h2>คุณถูกกำจัด</h2><button class="go" id="respawn">เกิดใหม่</button></div>
@@ -84,7 +90,7 @@ button:disabled{opacity:.5}
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const PREFIX='arshoot-th-', MAX=17, DMG=20;
+const PREFIX='arshoot-th-', MAX=17, DMG=10;
 const me={id:Math.random().toString(36).slice(2,8),name:'',hp:100,kills:0,lat:null,lon:null,acc:0};
 const others={};
 let peer, conns=[], isHost=false, room='', mode='ai', model=null, people=[], heading=null;
@@ -193,7 +199,7 @@ function shoot(){
   const now=Date.now();
   if(!started||me.hp<=0||reloading||now-lastShot<200) return;
   if(ammo<=0) return reload();
-  lastShot=now; ammo--;
+  lastShot=now; ammo--; tracer();
   noise(.25,2500,.9); beep(90,.12); navigator.vibrate?.(40);
   const t=findTarget();
   if(t){ send({t:'hit',to:t.id}); beep(1200,.08,.08); say('โดน '+t.p.name); }
@@ -210,7 +216,7 @@ function damage(from){
   me.hp=Math.max(0,me.hp-DMG);
   noise(.3,500,1); navigator.vibrate?.(200);
   $('flash').style.opacity=.55; setTimeout(()=>$('flash').style.opacity=0,200);
-  if(!me.hp){ send({t:'kill',to:from}); $('dead').style.display='grid'; }
+  if(!me.hp){ stopFire(); send({t:'kill',to:from}); $('dead').style.display='grid'; }
   sendState();
 }
 
@@ -269,7 +275,42 @@ async function start(kind){
 $('host').onclick=()=>start('host');
 $('join').onclick=()=>start('join');
 $('solo').onclick=()=>start('solo');
-$('fire').onpointerdown=shoot;
+let fireTimer;
+function stopFire(){ clearInterval(fireTimer); }
+$('fire').onpointerdown=e=>{ e.preventDefault(); $('fire').setPointerCapture(e.pointerId); stopFire(); shoot(); fireTimer=setInterval(shoot,220); };
+$('fire').onpointerup=$('fire').onpointercancel=$('fire').onlostpointercapture=stopFire;
+document.addEventListener('visibilitychange',stopFire);
+addEventListener('contextmenu',e=>e.preventDefault());
+
+/* zoom: use the camera's own zoom when available, enlarge the picture for the rest */
+async function setZoom(z){
+  const track=$('cam').srcObject?.getVideoTracks()[0]; let optical=1;
+  const c=track?.getCapabilities?.().zoom;
+  if(c){
+    const base=Math.max(1,c.min), target=Math.min(c.max,base*z);
+    try{ await track.applyConstraints({advanced:[{zoom:target}]}); optical=target/base; }catch(e){}
+  }
+  $('cam').style.transform=`scale(${z/optical})`;
+  document.querySelectorAll('#zoom button').forEach(b=>b.classList.toggle('sel',+b.dataset.z===z));
+}
+document.querySelectorAll('#zoom button').forEach(b=>b.onclick=()=>setZoom(+b.dataset.z));
+
+/* bullet path */
+let shots=[], drawing=false;
+function tracer(){ shots.push(performance.now()); if(!drawing){ drawing=true; requestAnimationFrame(animate); } }
+function animate(now){
+  const c=$('fx'), w=c.width=innerWidth, h=c.height=innerHeight, g=c.getContext('2d');
+  shots=shots.filter(t=>now-t<160);
+  for(const t of shots){
+    const p=Math.max(0,Math.min(1,(now-t)/120)), tail=Math.max(0,p-.35);
+    const at=k=>[w*.72+(w*.5-w*.72)*k, h*.92+(h*.5-h*.92)*k];
+    g.lineCap='round'; g.shadowColor='#ff9a20'; g.shadowBlur=14;
+    g.strokeStyle='#ffe27a'; g.lineWidth=7*(1-p*.7);
+    g.beginPath(); g.moveTo(...at(tail)); g.lineTo(...at(p)); g.stroke();
+    if(p<.4){ g.fillStyle='#ffb13b'; g.beginPath(); g.arc(...at(0),26*(1-p),0,7); g.fill(); }
+  }
+  if(shots.length) requestAnimationFrame(animate); else { g.clearRect(0,0,w,h); drawing=false; }
+}
 $('reload').onclick=reload;
 $('respawn').onclick=()=>{ me.hp=100; ammo=MAX; $('dead').style.display='none'; sendState(); draw(); };
 </script>
