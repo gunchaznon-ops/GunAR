@@ -42,7 +42,7 @@ button:disabled{opacity:.5}
 @media (orientation:portrait){#turn{display:grid}}
 #fx{inset:0;width:100%;height:100%;pointer-events:none}
 #zoom{bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:6px}
-#zoom button{width:52px;padding:10px 0;background:#081321bb;font-weight:700}
+#zoom button{width:auto;min-width:48px;white-space:nowrap;padding:10px 0;background:#081321bb;font-weight:700}
 #zoom button.sel{background:var(--cyan);color:#081321;text-shadow:none}
 </style>
 </head>
@@ -79,7 +79,7 @@ button:disabled{opacity:.5}
   <div id="hp"></div>
   <div id="ammo"></div>
   <div id="msg"></div>
-  <div id="zoom"><button data-z="1" class="sel">1x</button><button data-z="1.5">1.5x</button><button data-z="2">2x</button><button data-z="3">3x</button></div>
+  <div id="zoom"><button id="wide" data-z="0.6" hidden>0.6x</button><button data-z="1" class="sel">1x</button><button data-z="1.5">1.5x</button><button data-z="2">2x</button><button data-z="3">3x</button><button id="fit">เต็มภาพ</button><button id="lens">สลับกล้อง</button></div>
   <button class="btn" id="reload">รีโหลด</button>
   <button class="btn" id="fire">ยิง</button>
   <div id="dead"><h2>คุณถูกกำจัด</h2><button class="go" id="respawn">เกิดใหม่</button></div>
@@ -256,7 +256,7 @@ async function start(kind){
     mode=$('mode').value; me.name=$('name').value.trim()||'ผู้เล่น '+me.id.slice(0,3);
     await startSensors();
     if(!navigator.mediaDevices) throw new Error('กล้องใช้ได้เฉพาะเมื่อเปิดผ่านลิงก์ https');
-    $('cam').srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    await openCam({facingMode:{ideal:'environment'}});
     if(mode==='ai'){
       if(!window.cocoSsd) throw new Error('โหลด AI ไม่ได้ เช็กอินเทอร์เน็ต');
       say('กำลังโหลด AI…');
@@ -282,18 +282,37 @@ $('fire').onpointerup=$('fire').onpointercancel=$('fire').onlostpointercapture=s
 document.addEventListener('visibilitychange',stopFire);
 addEventListener('contextmenu',e=>e.preventDefault());
 
+/* camera: ask for a wide 16:9 picture so less gets cut off on long screens */
+async function openCam(pick){
+  $('cam').srcObject?.getTracks().forEach(t=>t.stop());
+  $('cam').srcObject=await navigator.mediaDevices.getUserMedia({video:{...pick,width:{ideal:1920},height:{ideal:1080}}});
+  const c=$('cam').srcObject.getVideoTracks()[0].getCapabilities?.().zoom;
+  $('wide').hidden=!(c&&c.min<1);
+  await setZoom(1);
+}
+$('fit').onclick=()=>{ const on=$('cam').style.objectFit!=='contain'; $('cam').style.objectFit=on?'contain':'cover'; $('fit').classList.toggle('sel',on); };
+$('lens').onclick=async()=>{
+  const all=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  const back=all.filter(d=>/back|rear|environment|หลัง/i.test(d.label)), list=back.length?back:all;
+  if(list.length<2) return say('เครื่องนี้มีกล้องให้เลือกตัวเดียว');
+  const now=$('cam').srcObject.getVideoTracks()[0].getSettings().deviceId;
+  const next=list[(list.findIndex(d=>d.deviceId===now)+1)%list.length];
+  try{ await openCam({deviceId:{exact:next.deviceId}}); }
+  catch(e){ say('เปิดกล้องนี้ไม่ได้'); await openCam({facingMode:'environment'}); }
+};
+
 /* zoom: use the camera's own zoom when available, enlarge the picture for the rest */
 async function setZoom(z){
   const track=$('cam').srcObject?.getVideoTracks()[0]; let optical=1;
   const c=track?.getCapabilities?.().zoom;
   if(c){
-    const base=Math.max(1,c.min), target=Math.min(c.max,base*z);
+    const base=c.min>1?c.min:1, target=Math.max(c.min,Math.min(c.max,base*z));
     try{ await track.applyConstraints({advanced:[{zoom:target}]}); optical=target/base; }catch(e){}
   }
   $('cam').style.transform=`scale(${z/optical})`;
-  document.querySelectorAll('#zoom button').forEach(b=>b.classList.toggle('sel',+b.dataset.z===z));
+  document.querySelectorAll('#zoom [data-z]').forEach(b=>b.classList.toggle('sel',+b.dataset.z===z));
 }
-document.querySelectorAll('#zoom button').forEach(b=>b.onclick=()=>setZoom(+b.dataset.z));
+document.querySelectorAll('#zoom [data-z]').forEach(b=>b.onclick=()=>setZoom(+b.dataset.z));
 
 /* bullet path */
 let shots=[], drawing=false;
