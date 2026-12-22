@@ -61,7 +61,7 @@ button:disabled{opacity:.5}
       <option value="gps">GPS + เข็มทิศ (ห่าง 10 ม. ขึ้นไป)</option>
     </select>
     <button class="go wide" id="host">สร้างห้อง</button>
-    <input id="code" placeholder="รหัสห้อง" maxlength="4" autocapitalize="characters">
+    <input id="code" placeholder="รหัสห้อง" maxlength="6" autocapitalize="characters">
     <button id="join">เข้าร่วมห้อง</button>
     <button class="wide" id="solo">ลองยิงคนเดียว</button>
     <p class="wide" id="status"></p>
@@ -85,15 +85,15 @@ button:disabled{opacity:.5}
   <div id="dead"><h2>คุณถูกกำจัด</h2><button class="go" id="respawn">เกิดใหม่</button></div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const PREFIX='arshoot-th-', MAX=17, DMG=10;
+const MAX=17, DMG=10;
 const me={id:Math.random().toString(36).slice(2,8),name:'',hp:100,kills:0,lat:null,lon:null,acc:0};
 const others={};
-let peer, conns=[], isHost=false, room='', mode='ai', model=null, people=[], heading=null;
+let isHost=false, room='', mode='ai', model=null, people=[], heading=null;
 let ammo=MAX, reloading=false, lastShot=0, started=false, audio;
 
 /* sound */
@@ -110,36 +110,51 @@ function beep(freq,dur,delay=0){
   o.connect(g).connect(audio.destination); o.start(t); o.stop(t+dur);
 }
 
-/* network: the host relays every message to everyone else */
-function send(m){ m.from=me.id; conns.forEach(c=>c.open&&c.send(m)); }
-function sendState(){ send({t:'state',name:me.name,hp:me.hp,kills:me.kills,lat:me.lat,lon:me.lon,acc:me.acc}); }
-function wire(c){
-  conns.push(c);
-  c.on('open',sendState);
-  c.on('data',m=>{
-    if(isHost) conns.forEach(x=>x!==c&&x.open&&x.send(m));
-    c.pid=c.pid||m.from;
-    if(m.t==='state') others[m.from]={...m,seen:Date.now()};
-    if(m.t==='hit'&&m.to===me.id) damage(m.from);
-    if(m.t==='kill'&&m.to===me.id){ me.kills++; say('กำจัดได้!'); sendState(); }
-    draw();
-  });
-  c.on('close',()=>{ conns=conns.filter(x=>x!==c); delete others[c.pid]; say(isHost?'ผู้เล่นออกจากห้อง':'โฮสต์ออกจากห้อง'); draw(); });
+/* network: messages go through a public MQTT relay, encrypted with the room code */
+let client=null, key=null, topic='', onHost=null;
+const enc=new TextEncoder(), dec=new TextDecoder();
+async function makeKeys(code){
+  const base=await crypto.subtle.importKey('raw',enc.encode(code),'PBKDF2',false,['deriveBits']);
+  const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode('arshoot-th'),iterations:150000},base,384));
+  key=await crypto.subtle.importKey('raw',bits.slice(0,32),'AES-GCM',false,['encrypt','decrypt']);
+  topic='arshoot-th/'+Array.from(bits.slice(32),x=>x.toString(16).padStart(2,'0')).join('');
 }
-function openRoom(join){
-  return new Promise((ok,no)=>{
-    if(typeof Peer==='undefined') return no(new Error('โหลดระบบออนไลน์ไม่ได้ เช็กอินเทอร์เน็ต'));
-    const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    room=join||Array.from({length:4},()=>chars[Math.random()*chars.length|0]).join('');
-    isHost=!join;
-    peer=isHost?new Peer(PREFIX+room):new Peer();
-    const timer=setTimeout(()=>no(new Error('เชื่อมต่อไม่สำเร็จ ลองใช้ Wi-Fi หรือฮอตสปอตเดียวกัน')),15000);
-    const done=()=>{clearTimeout(timer);ok();};
-    peer.on('error',e=>{clearTimeout(timer);no(new Error(e.type==='peer-unavailable'?'ไม่พบห้องนี้':'เชื่อมต่อผิดพลาด: '+e.type));});
-    peer.on('open',()=>{
-      if(isHost){ peer.on('connection',wire); done(); }
-      else { const c=peer.connect(PREFIX+room,{reliable:true}); wire(c); c.on('open',done); }
-    });
+async function seal(m){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const body=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(JSON.stringify(m))));
+  const out=new Uint8Array(12+body.length); out.set(iv); out.set(body,12); return out;
+}
+async function send(m){
+  if(!client?.connected) return;
+  m.from=me.id;
+  client.publish(topic,await seal(m),{qos:m.t==='state'?0:1});
+}
+function sendState(){ send({t:'state',host:isHost,name:me.name,hp:me.hp,kills:me.kills,lat:me.lat,lon:me.lon,acc:me.acc}); }
+async function receive(_,data){
+  let m;
+  try{ const u=new Uint8Array(data); m=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)},key,u.slice(12)))); }catch(e){ return; }
+  if(m.from===me.id) return;
+  if(m.t==='state'){ others[m.from]={...m,seen:Date.now()}; if(m.host) onHost?.(); }
+  if(m.t==='bye'&&others[m.from]){ delete others[m.from]; say('ผู้เล่นออกจากห้อง'); }
+  if(m.t==='hit'&&m.to===me.id) damage(m.from);
+  if(m.t==='kill'&&m.to===me.id){ me.kills++; say('กำจัดได้!'); sendState(); }
+  draw();
+}
+function closeRoom(){ client?.end(true); client=null; room=''; }
+async function openRoom(join){
+  if(typeof mqtt==='undefined') throw new Error('โหลดระบบออนไลน์ไม่ได้ เช็กอินเทอร์เน็ต');
+  const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  room=join||Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>chars[x%32]).join('');
+  isHost=!join;
+  await makeKeys(room);
+  const will={topic,payload:mqtt.Buffer?mqtt.Buffer.from(await seal({t:'bye',from:me.id})):undefined,qos:0};
+  client=mqtt.connect('wss://broker.emqx.io:8084/mqtt',{will:will.payload?will:undefined,keepalive:15});
+  client.on('message',receive);
+  await new Promise((ok,no)=>{
+    const timer=setTimeout(()=>no(new Error(join?'ไม่พบห้องนี้ เช็กรหัส และให้เจ้าของห้องเปิดเกมค้างไว้':'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่')),15000);
+    const done=()=>{ clearTimeout(timer); onHost=null; ok(); };
+    if(join) onHost=done;
+    client.on('connect',()=>client.subscribe(topic,{qos:1},err=>{ if(err) return; if(!join) done(); else sendState(); }));
   });
 }
 
@@ -248,7 +263,7 @@ syncFull();
 async function start(kind){
   const buttons=[$('host'),$('join'),$('solo')];
   const code=$('code').value.trim().toUpperCase();
-  if(kind==='join'&&code.length!==4) return say('ใส่รหัสห้อง 4 ตัว');
+  if(kind==='join'&&code.length!==6) return say('ใส่รหัสห้อง 6 ตัว');
   buttons.forEach(b=>b.disabled=true);
   goFull();
   try{
@@ -265,9 +280,9 @@ async function start(kind){
     if(kind!=='solo'){ say('กำลังเชื่อมต่อ…'); await openRoom(kind==='join'?code:null); }
     started=true; $('menu').style.display='none'; $('hud').style.display='block';
     navigator.wakeLock?.request('screen').catch(()=>{});
-    detect(); setInterval(()=>{sendState();draw();},700); draw();
+    detect(); setInterval(()=>{ for(const id in others) if(Date.now()-others[id].seen>15000) delete others[id]; sendState(); draw(); },700); draw();
   }catch(e){
-    peer?.destroy(); conns=[]; room='';
+    closeRoom();
     say(e.name==='NotAllowedError'?'ต้องอนุญาตให้ใช้กล้องก่อน':e.message);
     buttons.forEach(b=>b.disabled=false);
   }
