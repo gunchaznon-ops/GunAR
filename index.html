@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>AR Shooter</title>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#081321;--panel:#10243c;--line:#2b4d70;--cyan:#62e6ff;--hot:#ff5a3c;--ok:#13a866;--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:#fff;font-family:'Chakra Petch',system-ui,sans-serif;touch-action:none}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+button,input,select{font:inherit;color:#fff;border:1px solid var(--line);padding:10px 14px;background:var(--panel);min-width:0;width:100%;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
+button:active{filter:brightness(1.4);transform:scale(.97)}
+button:disabled{opacity:.5}
+.go{background:linear-gradient(#1cc47a,#0e8a52);border:0;font-weight:700;font-size:18px}
+#menu{position:fixed;inset:0;z-index:5;overflow:auto;touch-action:pan-y;display:grid;grid-template-columns:1fr 1.2fr;gap:24px;align-content:safe center;align-items:center;padding:16px calc(24px + var(--r)) 16px calc(24px + var(--l));background:radial-gradient(circle at 20% 40%,#17406b,var(--bg) 65%)}
+#menu h1{font-size:clamp(28px,6vw,52px);line-height:1.2;border-left:6px solid var(--cyan);padding-left:14px;margin-bottom:12px}
+#menu p{color:#a9c2de;font-size:13px}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:460px}
+.wide{grid-column:1/-1}
+#code{text-align:center;text-transform:uppercase;letter-spacing:4px}
+#hud{position:fixed;inset:0;display:none;text-shadow:0 1px 3px #000}
+#hud>*{position:absolute}
+#top{top:10px;left:50%;transform:translateX(-50%);max-width:65%;width:max-content;text-align:center;font-size:14px;padding:6px 16px;background:#081321bb;border-bottom:2px solid var(--cyan)}
+#cross{left:50%;top:50%;width:56px;height:56px;margin:-28px;border-radius:50%;border:2px solid var(--cyan);border-left-color:transparent;border-right-color:transparent;filter:drop-shadow(0 0 3px #000)}
+#cross:after{content:"";position:absolute;left:23px;top:23px;width:6px;height:6px;background:#fff;border-radius:50%}
+#cross.on{border-color:var(--hot);transform:scale(.82)}
+#hp,#ammo{top:14px;font-size:22px;font-weight:700;padding:6px 14px;background:#081321bb}
+#hp{left:calc(12px + var(--l));min-width:110px;border-left:4px solid var(--hot)}
+#hp:after{content:"";display:block;height:6px;width:var(--hp,100%);background:var(--hot)}
+#ammo{right:calc(12px + var(--r));border-right:4px solid var(--cyan)}
+#hud .btn{width:94px;height:94px;border-radius:50%;clip-path:none;border:3px solid #fff9;background:#08132188;bottom:20px;font-weight:700}
+#fire{right:calc(22px + var(--r));background:radial-gradient(#ff7a5ccc,#c42b12aa)!important;font-size:24px}
+#reload{left:calc(22px + var(--l))}
+#msg{left:0;right:0;top:64%;text-align:center;font-size:20px;font-weight:700;pointer-events:none}
+#flash{inset:0;background:#d00;opacity:0;pointer-events:none;transition:opacity .3s}
+#dead{inset:0;background:#3a0808dd;display:none;place-content:center;text-align:center;gap:16px}
+#full{position:fixed;z-index:8;width:auto;right:calc(12px + var(--r));top:70px;font-size:14px;background:#081321dd;border-color:var(--cyan)}
+#full[hidden]{display:none}
+#turn{position:fixed;inset:0;z-index:7;background:var(--bg);display:none;place-content:center;text-align:center;font-size:22px;padding:24px}
+@media (orientation:portrait){#turn{display:grid}}
+</style>
+</head>
+<body>
+<video id="cam" autoplay playsinline muted></video>
+
+<div id="menu">
+  <div>
+    <h1>ยิงกันผ่านกล้อง</h1>
+    <p>อยู่บนพื้นราบ ดูทางเดิน ห้ามเล่นบนถนนหรือในยานพาหนะ และเล่นเฉพาะกับคนที่ตกลงเล่นด้วย</p>
+  </div>
+  <div class="form">
+    <input class="wide" id="name" placeholder="ชื่อผู้เล่น" maxlength="10">
+    <select class="wide" id="mode">
+      <option value="ai">กล้อง AI (ระยะใกล้)</option>
+      <option value="gps">GPS + เข็มทิศ (ห่าง 10 ม. ขึ้นไป)</option>
+    </select>
+    <button class="go wide" id="host">สร้างห้อง</button>
+    <input id="code" placeholder="รหัสห้อง" maxlength="4" autocapitalize="characters">
+    <button id="join">เข้าร่วมห้อง</button>
+    <button class="wide" id="solo">ลองยิงคนเดียว</button>
+    <p class="wide" id="status"></p>
+  </div>
+</div>
+
+<div id="turn">↻ หมุนโทรศัพท์เป็นแนวนอน</div>
+<button id="full">⛶ เต็มจอ</button>
+
+<div id="hud">
+  <div id="flash"></div>
+  <div id="top"></div>
+  <div id="cross"></div>
+  <div id="hp"></div>
+  <div id="ammo"></div>
+  <div id="msg"></div>
+  <button class="btn" id="reload">รีโหลด</button>
+  <button class="btn" id="fire">ยิง</button>
+  <div id="dead"><h2>คุณถูกกำจัด</h2><button class="go" id="respawn">เกิดใหม่</button></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const PREFIX='arshoot-th-', MAX=17, DMG=20;
+const me={id:Math.random().toString(36).slice(2,8),name:'',hp:100,kills:0,lat:null,lon:null,acc:0};
+const others={};
+let peer, conns=[], isHost=false, room='', mode='ai', model=null, people=[], heading=null;
+let ammo=MAX, reloading=false, lastShot=0, started=false, audio;
+
+/* sound */
+function noise(dur,freq,vol){
+  const n=audio.sampleRate*dur, b=audio.createBuffer(1,n,audio.sampleRate), d=b.getChannelData(0);
+  for(let i=0;i<n;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3);
+  const s=audio.createBufferSource(), f=audio.createBiquadFilter(), g=audio.createGain();
+  s.buffer=b; f.type='lowpass'; f.frequency.value=freq; g.gain.value=vol;
+  s.connect(f).connect(g).connect(audio.destination); s.start();
+}
+function beep(freq,dur,delay=0){
+  const o=audio.createOscillator(), g=audio.createGain(), t=audio.currentTime+delay;
+  o.frequency.value=freq; g.gain.setValueAtTime(.25,t); g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g).connect(audio.destination); o.start(t); o.stop(t+dur);
+}
+
+/* network: the host relays every message to everyone else */
+function send(m){ m.from=me.id; conns.forEach(c=>c.open&&c.send(m)); }
+function sendState(){ send({t:'state',name:me.name,hp:me.hp,kills:me.kills,lat:me.lat,lon:me.lon,acc:me.acc}); }
+function wire(c){
+  conns.push(c);
+  c.on('open',sendState);
+  c.on('data',m=>{
+    if(isHost) conns.forEach(x=>x!==c&&x.open&&x.send(m));
+    c.pid=c.pid||m.from;
+    if(m.t==='state') others[m.from]={...m,seen:Date.now()};
+    if(m.t==='hit'&&m.to===me.id) damage(m.from);
+    if(m.t==='kill'&&m.to===me.id){ me.kills++; say('กำจัดได้!'); sendState(); }
+    draw();
+  });
+  c.on('close',()=>{ conns=conns.filter(x=>x!==c); delete others[c.pid]; say(isHost?'ผู้เล่นออกจากห้อง':'โฮสต์ออกจากห้อง'); draw(); });
+}
+function openRoom(join){
+  return new Promise((ok,no)=>{
+    if(typeof Peer==='undefined') return no(new Error('โหลดระบบออนไลน์ไม่ได้ เช็กอินเทอร์เน็ต'));
+    const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    room=join||Array.from({length:4},()=>chars[Math.random()*chars.length|0]).join('');
+    isHost=!join;
+    peer=isHost?new Peer(PREFIX+room):new Peer();
+    const timer=setTimeout(()=>no(new Error('เชื่อมต่อไม่สำเร็จ ลองใช้ Wi-Fi หรือฮอตสปอตเดียวกัน')),15000);
+    const done=()=>{clearTimeout(timer);ok();};
+    peer.on('error',e=>{clearTimeout(timer);no(new Error(e.type==='peer-unavailable'?'ไม่พบห้องนี้':'เชื่อมต่อผิดพลาด: '+e.type));});
+    peer.on('open',()=>{
+      if(isHost){ peer.on('connection',wire); done(); }
+      else { const c=peer.connect(PREFIX+room,{reliable:true}); wire(c); c.on('open',done); }
+    });
+  });
+}
+
+/* sensors */
+function onTurn(e){
+  if(e.webkitCompassHeading!=null){ heading=(e.webkitCompassHeading+(screen.orientation?.angle??window.orientation??0)+360)%360; return; }
+  if(!e.absolute||e.alpha==null) return;
+  const r=Math.PI/180, a=e.alpha*r, b=e.beta*r, g=e.gamma*r;
+  // direction the back camera points, projected on the ground
+  const x=-Math.cos(a)*Math.sin(g)-Math.sin(a)*Math.sin(b)*Math.cos(g);
+  const y=-Math.sin(a)*Math.sin(g)+Math.cos(a)*Math.sin(b)*Math.cos(g);
+  heading=(Math.atan2(x,y)/r+360)%360;
+}
+async function startSensors(){
+  if(window.DeviceOrientationEvent?.requestPermission){ try{await DeviceOrientationEvent.requestPermission();}catch(e){} }
+  addEventListener('deviceorientationabsolute',onTurn);
+  addEventListener('deviceorientation',onTurn);
+  navigator.geolocation?.watchPosition(p=>{
+    me.lat=p.coords.latitude; me.lon=p.coords.longitude; me.acc=p.coords.accuracy;
+  },()=>say('ไม่ได้รับสิทธิ์ตำแหน่ง'),{enableHighAccuracy:true,maximumAge:1000});
+}
+function locate(p){
+  const r=Math.PI/180, x=(p.lon-me.lon)*r*Math.cos(me.lat*r), y=(p.lat-me.lat)*r;
+  return {dist:Math.hypot(x,y)*6371000, bearing:(Math.atan2(x,y)/r+360)%360};
+}
+const angleDiff=(a,b)=>Math.abs((a-b+540)%360-180);
+
+/* AI person detection */
+async function detect(){
+  if(model&&$('cam').readyState>1&&mode==='ai'){
+    try{ people=(await model.detect($('cam'))).filter(o=>o.class==='person'&&o.score>.5); }catch(e){}
+    const on=aimedAtPerson(); $('cross').classList.toggle('on',on);
+  }
+  setTimeout(detect,120);
+}
+function aimedAtPerson(){
+  const v=$('cam'), cx=v.videoWidth/2, cy=v.videoHeight/2;
+  return people.some(({bbox:[x,y,w,h]})=>cx>x+w*.1&&cx<x+w*.9&&cy>y&&cy<y+h);
+}
+
+/* pick which friend was hit */
+function findTarget(){
+  const alive=Object.entries(others).filter(([,p])=>p.hp>0&&Date.now()-p.seen<6000);
+  const scored=alive.map(([id,p])=>{
+    let off=999,dist=0;
+    if(heading!=null&&me.lat!=null&&p.lat!=null){ const l=locate(p); off=angleDiff(heading,l.bearing); dist=l.dist; }
+    return {id,p,off,dist};
+  }).sort((a,b)=>a.off-b.off);
+  if(mode==='ai') return aimedAtPerson()?scored[0]:null;
+  const t=scored[0];
+  if(!t) return null;
+  const cone=Math.min(30,8+Math.atan2(me.acc+t.p.acc,Math.max(t.dist,1))*180/Math.PI/3);
+  return t.off<=cone&&t.dist<200?t:null;
+}
+
+function shoot(){
+  const now=Date.now();
+  if(!started||me.hp<=0||reloading||now-lastShot<200) return;
+  if(ammo<=0) return reload();
+  lastShot=now; ammo--;
+  noise(.25,2500,.9); beep(90,.12); navigator.vibrate?.(40);
+  const t=findTarget();
+  if(t){ send({t:'hit',to:t.id}); beep(1200,.08,.08); say('โดน '+t.p.name); }
+  else if(mode==='ai'&&!Object.keys(others).length&&aimedAtPerson()) say('โดนตัวคน (ทดสอบ)');
+  draw();
+}
+function reload(){
+  if(reloading||ammo===MAX) return;
+  reloading=true; noise(.08,5000,.5); beep(300,.05,.9); beep(500,.08,1.6); say('กำลังรีโหลด…');
+  setTimeout(()=>{ammo=MAX;reloading=false;draw();},1800);
+}
+function damage(from){
+  if(me.hp<=0) return;
+  me.hp=Math.max(0,me.hp-DMG);
+  noise(.3,500,1); navigator.vibrate?.(200);
+  $('flash').style.opacity=.55; setTimeout(()=>$('flash').style.opacity=0,200);
+  if(!me.hp){ send({t:'kill',to:from}); $('dead').style.display='grid'; }
+  sendState();
+}
+
+let msgTimer;
+function say(s){ $('msg').textContent=s; $('status').textContent=s; clearTimeout(msgTimer); msgTimer=setTimeout(()=>$('msg').textContent='',1500); }
+function draw(){
+  $('hp').textContent='❤ '+me.hp; $('hp').style.setProperty('--hp',me.hp+'%');
+  $('ammo').textContent=ammo+' / '+MAX;
+  const list=Object.values(others).map(p=>{
+    const d=me.lat!=null&&p.lat!=null?' '+Math.round(locate(p).dist)+'ม.':'';
+    return `${p.name} ❤${p.hp}${d}`;
+  });
+  $('top').textContent=(room?'ห้อง '+room+' · ':'')+'กำจัด '+me.kills+(list.length?' · '+list.join(' | '):'');
+}
+
+const fsElement=()=>document.fullscreenElement||document.webkitFullscreenElement;
+async function goFull(){
+  const el=document.documentElement, req=el.requestFullscreen||el.webkitRequestFullscreen;
+  if(!req) return say('เบราว์เซอร์นี้ไม่รองรับเต็มจอ');
+  try{ if(!fsElement()) await req.call(el); await screen.orientation?.lock?.('landscape'); }catch(e){}
+}
+// show the button only while not fullscreen (the Back button exits and brings it back)
+const syncFull=()=>{ const el=document.documentElement; $('full').hidden=!!fsElement()||!(el.requestFullscreen||el.webkitRequestFullscreen); };
+$('full').onclick=goFull;
+document.addEventListener('fullscreenchange',syncFull);
+document.addEventListener('webkitfullscreenchange',syncFull);
+syncFull();
+
+async function start(kind){
+  const buttons=[$('host'),$('join'),$('solo')];
+  const code=$('code').value.trim().toUpperCase();
+  if(kind==='join'&&code.length!==4) return say('ใส่รหัสห้อง 4 ตัว');
+  buttons.forEach(b=>b.disabled=true);
+  goFull();
+  try{
+    audio=audio||new (window.AudioContext||window.webkitAudioContext)(); audio.resume();
+    mode=$('mode').value; me.name=$('name').value.trim()||'ผู้เล่น '+me.id.slice(0,3);
+    await startSensors();
+    if(!navigator.mediaDevices) throw new Error('กล้องใช้ได้เฉพาะเมื่อเปิดผ่านลิงก์ https');
+    $('cam').srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    if(mode==='ai'){
+      if(!window.cocoSsd) throw new Error('โหลด AI ไม่ได้ เช็กอินเทอร์เน็ต');
+      say('กำลังโหลด AI…');
+      model=model||await cocoSsd.load({base:'lite_mobilenet_v2'});
+    }
+    if(kind!=='solo'){ say('กำลังเชื่อมต่อ…'); await openRoom(kind==='join'?code:null); }
+    started=true; $('menu').style.display='none'; $('hud').style.display='block';
+    navigator.wakeLock?.request('screen').catch(()=>{});
+    detect(); setInterval(()=>{sendState();draw();},700); draw();
+  }catch(e){
+    peer?.destroy(); conns=[]; room='';
+    say(e.name==='NotAllowedError'?'ต้องอนุญาตให้ใช้กล้องก่อน':e.message);
+    buttons.forEach(b=>b.disabled=false);
+  }
+}
+$('host').onclick=()=>start('host');
+$('join').onclick=()=>start('join');
+$('solo').onclick=()=>start('solo');
+$('fire').onpointerdown=shoot;
+$('reload').onclick=reload;
+$('respawn').onclick=()=>{ me.hp=100; ammo=MAX; $('dead').style.display='none'; sendState(); draw(); };
+</script>
+</body>
+</html>
