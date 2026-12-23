@@ -75,9 +75,8 @@ body.play #full{top:70px}
 #aim{position:absolute;right:calc(22px + var(--r));bottom:126px;width:auto;min-width:94px;background:#081321cc;border-color:var(--cyan)}
 #aim.sel{background:#e79a0c;color:#111;text-shadow:none}
 #scope{inset:0;display:none;pointer-events:none;background:linear-gradient(#000 0 0) center/100% 1px no-repeat,linear-gradient(#000 0 0) center/1px 100% no-repeat,radial-gradient(circle at center,#0000 0 38vh,#000 39vh)}
-#scan{position:absolute;left:calc(22px + var(--l));bottom:176px;width:auto;background:#e79a0c;color:#111;text-shadow:none;border:0;font-weight:700}
-#scan[hidden]{display:none}
 #cross.ok{border-color:#3dff8a;transform:scale(.75)}
+#cross:before{content:attr(data-n);position:absolute;top:58px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:14px;font-weight:700;color:#3dff8a}
 #joinbox{position:fixed;inset:0;z-index:6;display:none;justify-content:center;align-items:flex-start;padding:12px;background:#000c}
 #joinbox.sel{display:flex}
 #joinbox>div{width:min(480px,100%);max-height:100%;overflow:auto;touch-action:pan-y;background:#16272e;border-top:4px solid #ffb321;padding:12px;display:grid;gap:8px}
@@ -97,6 +96,10 @@ body.play #full{right:auto;left:calc(12px + var(--l));top:64px;border-radius:20p
 #hud .btn{border-width:2px;bottom:16px}
 #exit{position:absolute;z-index:3;left:calc(12px + var(--l));top:64px;width:auto;min-width:86px;border-radius:20px;clip-path:none;padding:8px 10px;font-size:13px;background:#7a1f1fdd;border-color:#ff6b6b}
 body.play #full{left:calc(106px + var(--l))}
+#invbox{position:fixed;inset:0;z-index:6;display:none;place-content:center;background:#000d;text-align:center;padding:10px}
+#invbox.sel{display:grid}
+#invbox>div{display:grid;gap:8px;justify-items:center}
+#qr img{width:min(52vh,70vw);height:auto;background:#fff;padding:10px;image-rendering:pixelated}
 </style>
 </head>
 <body>
@@ -109,6 +112,8 @@ body.play #full{left:calc(106px + var(--l))}
       <input id="name" placeholder="ชื่อผู้เล่น" maxlength="10">
       <select id="mode"><option value="mix">ผสม: กล้อง + GPS</option><option value="ai">กล้อง AI (ระยะใกล้)</option><option value="gps">GPS + เข็มทิศ (กลางแจ้ง)</option></select>
       <select id="quality"><option value="auto">ภาพ: อัตโนมัติ</option><option value="smooth">ภาพ: ลื่น (เครื่องช้า)</option><option value="high">ภาพ: แม่นยำ</option></select>
+      <select id="shirt"><option value="">สีเสื้อ: ไม่ระบุ</option><option value="red">เสื้อแดง</option><option value="orange">เสื้อส้ม</option><option value="yellow">เสื้อเหลือง</option><option value="green">เสื้อเขียว</option><option value="blue">เสื้อน้ำเงิน/ฟ้า</option><option value="purple">เสื้อม่วง</option><option value="pink">เสื้อชมพู</option><option value="black">เสื้อดำ</option><option value="grey">เสื้อเทา</option><option value="white">เสื้อขาว</option></select>
+      <select id="tag"><option value="">ป้ายเลข: ไม่ใช้</option><option value="1">ป้ายเลข 1</option><option value="2">ป้ายเลข 2</option><option value="3">ป้ายเลข 3</option><option value="4">ป้ายเลข 4</option><option value="5">ป้ายเลข 5</option><option value="6">ป้ายเลข 6</option><option value="7">ป้ายเลข 7</option><option value="8">ป้ายเลข 8</option></select>
     </div>
     <div class="modes">
       <div class="mode" style="--c:#b2541f"><h2>เล่นคนเดียว</h2><button id="drone">ล่าโดรน</button><button id="solo">ซ้อมยิง</button></div>
@@ -130,10 +135,16 @@ body.play #full{left:calc(106px + var(--l))}
 </div></div>
 
 <div id="lobby">
-  <nav><button onclick="location.reload()">‹ ออก</button><button id="copy"></button></nav>
+  <nav><button onclick="location.reload()">‹ ออก</button><button id="copy"></button><button id="invite">📨 เชิญเพื่อน</button></nav>
   <div id="slots"></div>
   <div class="row"><button id="side">สลับทีม</button><button id="public"></button><button class="go" id="go"></button></div>
 </div>
+
+<div id="invbox"><div>
+  <div id="qr"></div>
+  <h2 id="invcode"></h2>
+  <div class="row"><button class="go" id="share">ส่งลิงก์</button><button id="invx">ปิด</button></div>
+</div></div>
 
 <div id="turn">↻ หมุนโทรศัพท์เป็นแนวนอน</div>
 <button id="full">⛶ เต็มจอ</button>
@@ -147,7 +158,6 @@ body.play #full{left:calc(106px + var(--l))}
   <div id="top"></div>
   <div id="cross"></div>
   <div id="hit"></div>
-  <button id="scan" hidden></button>
   <button id="aim">เล็ง</button>
   <button id="swap"></button>
   <div id="hp"></div>
@@ -165,6 +175,9 @@ body.play #full{left:calc(106px + var(--l))}
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/cv.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/aruco.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const WEAPONS=[
@@ -252,7 +265,7 @@ function beep(freq,dur,delay=0){
 }
 
 /* network: messages go through a public MQTT relay, encrypted with the room code */
-let client=null, key=null, topic='', onHost=null, onWrong=null, roomType='ffa';
+let client=null, key=null, topic='', onHost=null, roomType='ffa', ready=false;
 const enc=new TextEncoder(), dec=new TextDecoder();
 async function makeKeys(code){
   const base=await crypto.subtle.importKey('raw',enc.encode(code),'PBKDF2',false,['deriveBits']);
@@ -270,13 +283,15 @@ async function send(m){
   m.from=me.id;
   client.publish(topic,await seal(m),{qos:m.t==='state'?0:1});
 }
-function sendState(){ send({t:'state',host:isHost,team:me.team,live:started,rtype:roomType,name:me.name,hp:me.hp,kills:me.kills,lat:me.lat,lon:me.lon,acc:me.acc}); }
+function sendState(){ send({t:'state',host:isHost,team:me.team,live:started,rtype:roomType,name:me.name,hp:me.hp,kills:me.kills,lat:me.lat,lon:me.lon,acc:me.acc,shirt:me.shirt,tag:me.tag}); }
 async function receive(_,data){
   let m;
   try{ const u=new Uint8Array(data); m=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)},key,u.slice(12)))); }catch(e){ return; }
   if(m.from===me.id) return;
-  if(m.t==='state'){ others[m.from]={...m,seen:Date.now()}; if(m.host){ if(!isHost&&m.rtype!==roomType){ onWrong?.(); return; } onHost?.(); if(m.live) enter(); } }
-  if(m.t==='go') enter();
+  if(m.t==='state'){ const fresh=!others[m.from]; others[m.from]={...m,seen:Date.now()};
+    if(isHost&&fresh) sendState();             // answer a newcomer at once
+    if(m.host&&!isHost){ if(m.rtype!==roomType){ roomType=m.rtype; me.team=roomType==='team'?'A':''; sendState(); } onHost?.(); if(m.live&&ready) enter(); } }
+  if(m.t==='go'&&ready) enter();
   if(m.t==='bye'&&others[m.from]){ delete others[m.from]; say('ผู้เล่นออกจากห้อง'); }
   if(m.t==='hit'&&m.to===me.id&&!(me.team&&others[m.from]?.team===me.team)) damage(m.from,m.dmg);
   if(m.t==='kill'&&m.to===me.id){ me.kills++; say('กำจัดได้!'); sendState(); }
@@ -293,33 +308,51 @@ async function openRoom(join){
   client=mqtt.connect('wss://broker.emqx.io:8084/mqtt',{will:will.payload?will:undefined,keepalive:15});
   client.on('message',receive);
   await new Promise((ok,no)=>{
-    const timer=setTimeout(()=>no(new Error(join?'ไม่พบห้องนี้ เช็กรหัส และให้เจ้าของห้องเปิดเกมค้างไว้':'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่')),15000);
-    const done=()=>{ clearTimeout(timer); onHost=onWrong=null; ok(); };
-    if(join) onWrong=()=>{ clearTimeout(timer); onHost=onWrong=null; for(const id in others) delete others[id];
-      no(new Error(roomType==='team'?'รหัสนี้เป็นห้องตัวใครตัวมัน ให้เข้าจากการ์ดตัวใครตัวมัน':'รหัสนี้เป็นห้องแบ่งทีม ให้เข้าจากการ์ดแบ่งทีม')); };
+    const timer=setTimeout(()=>no(new Error(join?'ไม่พบห้องนี้ เช็กรหัส และให้เจ้าของห้องเปิดเกมค้างไว้':'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่')),10000);
+    const done=()=>{ clearTimeout(timer); onHost=null; ok(); };
     if(join) onHost=done;
     client.on('connect',()=>client.subscribe(topic,{qos:1},err=>{ if(err) return; if(!join) done(); else sendState(); }));
   });
 }
 
 /* sensors */
+// smooth out compass jitter, but follow quickly on a real turn
+function setHeading(h){
+  if(heading==null){ heading=h; return; }
+  const d=(h-heading+540)%360-180;
+  heading=(heading+d*(Math.abs(d)>15?.7:.2)+360)%360;
+}
 function onTurn(e){
-  if(e.webkitCompassHeading!=null){ heading=(e.webkitCompassHeading+(screen.orientation?.angle??window.orientation??0)+360)%360; return; }
+  if(e.webkitCompassHeading!=null){ setHeading((e.webkitCompassHeading+(screen.orientation?.angle??window.orientation??0)+360)%360); return; }
   if(e.beta!=null) elevation=Math.asin(-Math.cos(e.beta*Math.PI/180)*Math.cos(e.gamma*Math.PI/180))*180/Math.PI;
   if(!e.absolute||e.alpha==null) return;
   const r=Math.PI/180, a=e.alpha*r, b=e.beta*r, g=e.gamma*r;
   // direction the back camera points, projected on the ground
   const x=-Math.cos(a)*Math.sin(g)-Math.sin(a)*Math.sin(b)*Math.cos(g);
   const y=-Math.sin(a)*Math.sin(g)+Math.cos(a)*Math.sin(b)*Math.cos(g);
-  heading=(Math.atan2(x,y)/r+360)%360;
+  setHeading((Math.atan2(x,y)/r+360)%360);
 }
 async function startSensors(){
   if(window.DeviceOrientationEvent?.requestPermission){ try{await DeviceOrientationEvent.requestPermission();}catch(e){} }
   addEventListener('deviceorientationabsolute',onTurn);
   addEventListener('deviceorientation',onTurn);
-  navigator.geolocation?.watchPosition(p=>{
-    me.lat=p.coords.latitude; me.lon=p.coords.longitude; me.acc=p.coords.accuracy;
-  },()=>say('ไม่ได้รับสิทธิ์ตำแหน่ง'),{enableHighAccuracy:true,maximumAge:1000});
+  navigator.geolocation?.watchPosition(p=>onFix(p.coords),
+    e=>{ if(e.code===1) say('ไม่ได้รับสิทธิ์ตำแหน่ง'); },{enableHighAccuracy:true,maximumAge:0});
+}
+/* weighted filter: precise fixes count more, jitter while standing still is averaged out */
+let gpsVar=0, gpsAt=0;
+function onFix({latitude,longitude,accuracy,speed}){
+  const now=Date.now(), dt=Math.min(10,(now-gpsAt)/1000), acc=Math.max(3,accuracy);
+  const jump=me.lat==null?0:locate({lat:latitude,lon:longitude}).dist;
+  if(me.lat==null||jump>3*(acc+me.acc)+20||dt>=10){ me.lat=latitude; me.lon=longitude; gpsVar=acc*acc; }
+  else{
+    const move=Math.max(1,speed||0);           // metres per second the player may have moved
+    gpsVar+=move*move*dt;
+    const k=gpsVar/(gpsVar+acc*acc);
+    me.lat+=k*(latitude-me.lat); me.lon+=k*(longitude-me.lon); gpsVar*=1-k;
+  }
+  // phone errors drift together, so never claim much better than the chip does
+  me.acc=Math.max(3,Math.sqrt(gpsVar),acc*.6); gpsAt=now;
 }
 function locate(p){
   const r=Math.PI/180, x=(p.lon-me.lon)*r*Math.cos(me.lat*r), y=(p.lat-me.lat)*r;
@@ -334,44 +367,142 @@ async function detect(){
   const v=$('cam'), t0=performance.now();
   if(model&&v.readyState>1&&mode!=='gps'){
     try{
+      try{ findTags(v); }catch(e){}
+      if(poser) try{ findPoses(v); }catch(e){ poser=null; }
       let src=v, ox=0, oy=0, k=1;
       const mid=midTurn=!midTurn;
       // smooth mode draws the whole picture small as well
       if(!mid&&smooth){ crop.width=416; crop.height=Math.round(416*v.videoHeight/v.videoWidth); k=v.videoWidth/416; crop.getContext('2d').drawImage(v,0,0,crop.width,crop.height); src=crop; }
       if(mid){
-        const cw=v.videoWidth*.45, ch=v.videoHeight*.6;
+        const cw=v.videoWidth*Math.max(.2,.45/cssZoom), ch=v.videoHeight*Math.max(.27,.6/cssZoom);
         ox=(v.videoWidth-cw)/2; oy=(v.videoHeight-ch)/2;
         crop.width=480; crop.height=Math.round(480*ch/cw); k=cw/480;
         crop.getContext('2d').drawImage(v,ox,oy,cw,ch,0,0,crop.width,crop.height);
         src=crop;
       }
-      const found=(await model.detect(src,20,.5)).filter(o=>o.class==='person')
+      const found=(await model.detect(src,20,.45)).filter(o=>o.class==='person')
         .map(({bbox:[x,y,w,h]})=>({bbox:[ox+x*k,oy+y*k,w*k,h*k]}));
       if(mid){ seenMid=found; midAt=Date.now(); } else { seenFull=found; fullAt=Date.now(); }
     }catch(e){}
     $('cross').classList.toggle('on',aimedAtPerson());
-    $('cross').classList.toggle('ok',!!recognise());
+    showLock();
   }
   // rest at least as long as the check took, so the camera and buttons stay responsive
   const took=performance.now()-t0, rest=Math.max(smooth?200:90,took*1.5);
   detectGap=took+rest;
-  if($('quality').value==='auto'&&!smooth&&took>220){ if(++slow===6) await goSmooth(); }
+  if($('quality').value==='auto'&&!smooth&&took>(poser?320:220)){ if(++slow===6) await goSmooth(); }
   setTimeout(detect,rest);
 }
+/* body pose: tells whether the crosshair is on the head, torso or a limb */
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0';
+const ZONE={head:[2,'หัว'],body:[1,'ลำตัว'],limb:[.7,'แขนขา']};
+const poseCrop=document.createElement('canvas');
+let poser=null, poseLoading=false, poses=[], poseAt=0;
+async function loadPose(){
+  if(poser||poseLoading) return;
+  poseLoading=true;
+  try{
+    const {FilesetResolver,PoseLandmarker}=await import(MP+'/vision_bundle.mjs');
+    const files=await FilesetResolver.forVisionTasks(MP+'/wasm');
+    const make=delegate=>PoseLandmarker.createFromOptions(files,{runningMode:'IMAGE',numPoses:4,
+      baseOptions:{delegate,modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'}});
+    const made=await make('GPU').catch(()=>make('CPU'));
+    if(!smooth){ poser=made; say('ระบบจับร่างกายพร้อมแล้ว'); }
+  }catch(e){ say('โหลดระบบจับร่างกายไม่ได้ ใช้ระบบเดิม'); }
+  poseLoading=false;
+}
+function findPoses(v){
+  const cw=v.videoWidth*Math.max(.25,.65/cssZoom), ch=v.videoHeight*Math.max(.4,1/cssZoom);
+  const ox=(v.videoWidth-cw)/2, oy=(v.videoHeight-ch)/2;
+  poseCrop.width=512; poseCrop.height=Math.round(512*ch/cw);
+  poseCrop.getContext('2d').drawImage(v,ox,oy,cw,ch,0,0,poseCrop.width,poseCrop.height);
+  poses=poser.detect(poseCrop).landmarks.map(l=>l.map(q=>({x:ox+q.x*cw,y:oy+q.y*ch,v:q.visibility??1})));
+  poseAt=Date.now();
+}
+const gapTo=(x,y,a,b)=>{
+  const dx=b.x-a.x, dy=b.y-a.y, k=Math.max(0,Math.min(1,((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy||1)));
+  return Math.hypot(x-a.x-dx*k,y-a.y-dy*k);
+};
+function inside(x,y,pts){
+  let hit=false;
+  for(let i=0,j=pts.length-1;i<pts.length;j=i++){ const a=pts[i], b=pts[j];
+    if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x) hit=!hit; }
+  return hit;
+}
+// reads one skeleton at the point (x,y)
+function readPose(l,x,y){
+  const seen=i=>l[i].v>.4, mid=(a,b)=>({x:(l[a].x+l[b].x)/2,y:(l[a].y+l[b].y)/2});
+  if(!seen(11)&&!seen(12)) return null;
+  const top=mid(11,12), low=mid(23,24);
+  const size=Math.max(Math.hypot(l[11].x-l[12].x,l[11].y-l[12].y),Math.hypot(top.x-low.x,top.y-low.y)*.6,8);
+  const torso=[l[11],l[12],l[24],l[23]];
+  const cx=(top.x+low.x)/2, cy=(top.y+low.y)/2;
+  const wide=torso.map(q=>({x:cx+(q.x-cx)*1.2,y:cy+(q.y-cy)*1.1}));
+  const head=seen(0)?l[0]:mid(7,8);
+  let zone=null;
+  if((seen(0)||seen(7)||seen(8))&&Math.hypot(x-head.x,y-head.y)<Math.max(size*.32,6)) zone='head';
+  else if(inside(x,y,wide)) zone='body';
+  else if([[11,13],[13,15],[12,14],[14,16],[23,25],[25,27],[24,26],[26,28]]
+    .some(([a,b])=>seen(a)&&seen(b)&&gapTo(x,y,l[a],l[b])<Math.max(size*.2,6))) zone='limb';
+  const box=pts=>{ const xs=pts.map(q=>q.x), ys=pts.map(q=>q.y), a=Math.min(...xs), b=Math.min(...ys);
+    return [a,b,Math.max(...xs)-a,Math.max(...ys)-b]; };
+  const [tx,ty,tw,th]=box(torso);
+  let legs=null;
+  if(seen(25)&&seen(26)){ const [a,b,c,d]=box([l[23],l[24],l[25],l[26]]); legs=[a,b+d*.2,Math.max(2,c),Math.max(2,d*.7)]; }
+  return {zone, size, legs, bbox:box(l.filter(q=>q.v>.4)), torso:[tx+tw*.15,ty+th*.15,Math.max(2,tw*.7),Math.max(2,th*.7)]};
+}
 function personAtCenter(){
+  const v=$('cam'), cx=v.videoWidth/2, cy=v.videoHeight/2;
+  if(poser&&Date.now()-poseAt<Math.max(450,detectGap*1.5)){
+    const read=poses.map(l=>readPose(l,cx,cy)).filter(Boolean);
+    const hit=read.filter(r=>r.zone).sort((a,b)=>b.size-a.size)[0];   // the nearest one
+    if(hit) return hit;
+    // a skeleton is here but the crosshair is beside the body: that is a miss
+    if(read.some(({bbox:[x,y,w,h]})=>cx>x&&cx<x+w&&cy>y&&cy<y+h)) return null;
+  }
+  return boxAtCenter();     // far away people: fall back to the plain box
+}
+
+function boxAtCenter(){
   const v=$('cam'), cx=v.videoWidth/2, cy=v.videoHeight/2, now=Date.now();
-  people=[...(now-fullAt<Math.max(700,detectGap*2.4)?seenFull:[]),...(now-midAt<Math.max(700,detectGap*2.4)?seenMid:[])];
+  people=[...(now-fullAt<Math.max(450,detectGap*2.3)?seenFull:[]),...(now-midAt<Math.max(450,detectGap*2.3)?seenMid:[])];
   // the smallest box around the crosshair is the most exact one
   return people.filter(({bbox:[x,y,w,h]})=>cx>x+w*.15&&cx<x+w*.85&&cy>y+h*.05&&cy<y+h*.95)
     .sort((p,q)=>p.bbox[2]*p.bbox[3]-q.bbox[2]*q.bbox[3])[0]||null;
 }
 const aimedAtPerson=()=>!!personAtCenter();
 
-/* clothing colours of each scanned friend (kept only on this phone) */
+/* numbered tags worn on chest or back: the surest way to tell players apart */
+const tagCrop=document.createElement('canvas');
+let tagReader=null, tags=[], tagAt=0;
+function findTags(v){
+  if(!window.AR) return;
+  // only 2 wrong bits allowed, so random patterns are not read as a tag
+  tagReader=tagReader||new AR.Detector({dictionaryName:'ARUCO_MIP_36h12',maxHammingDistance:2});
+  const cw=v.videoWidth*Math.max(.25,.6/cssZoom), ch=v.videoHeight*Math.max(.35,.8/cssZoom);
+  const ox=(v.videoWidth-cw)/2, oy=(v.videoHeight-ch)/2, k=Math.min(1,(smooth?640:960)/cw);
+  tagCrop.width=Math.round(cw*k); tagCrop.height=Math.round(ch*k);
+  const g=tagCrop.getContext('2d',{willReadFrequently:true});
+  g.drawImage(v,ox,oy,cw,ch,0,0,tagCrop.width,tagCrop.height);
+  tags=tagReader.detect(g.getImageData(0,0,tagCrop.width,tagCrop.height))
+    .filter(m=>m.id>=1&&m.id<=8)
+    .map(m=>{ const c=m.corners, x=c.reduce((n,q)=>n+q.x,0)/4/k+ox, y=c.reduce((n,q)=>n+q.y,0)/4/k+oy;
+      return {id:m.id,x,y,size:Math.hypot(c[0].x-c[1].x,c[0].y-c[1].y)/k}; });
+  tagAt=Date.now();
+}
+// the tag on the person in the sights, or the tag under the crosshair itself
+function tagInSights(box){
+  if(Date.now()-tagAt>Math.max(450,detectGap*1.5)) return null;
+  const v=$('cam'), cx=v.videoWidth/2, cy=v.videoHeight/2, off=t=>Math.hypot(t.x-cx,t.y-cy);
+  return tags.filter(t=>off(t)<t.size*.8||(box&&t.x>box.bbox[0]&&t.x<box.bbox[0]+box.bbox[2]&&t.y>box.bbox[1]&&t.y<box.bbox[1]+box.bbox[3]))
+    .sort((a,b)=>off(a)-off(b))[0]||null;
+}
+
+/* clothing colours, learned automatically during play (kept only on this phone) */
 const looks={}, patch=document.createElement('canvas'); patch.width=patch.height=32;
-function signature({bbox:[x,y,w,h]}){
+function colours([sx,sy,sw,sh]){
   const g=patch.getContext('2d',{willReadFrequently:true});
-  g.drawImage($('cam'),x+w*.3,y+h*.22,w*.4,h*.45,0,0,32,32);
+  g.drawImage($('cam'),sx,sy,sw,sh,0,0,32,32);
   const d=g.getImageData(0,0,32,32).data, hist=Array(16).fill(0);
   for(let i=0;i<d.length;i+=4){
     const r=d[i],gr=d[i+1],bl=d[i+2], max=Math.max(r,gr,bl), c=max-Math.min(r,gr,bl);
@@ -382,55 +513,74 @@ function signature({bbox:[x,y,w,h]}){
   }
   return hist;
 }
-const alike=(p,q)=>p.reduce((n,v,i)=>n+Math.min(v,q[i]),0);
-function recognise(){
-  const box=personAtCenter(); if(!box) return null;
-  const sig=signature(box);
-  const best=Object.keys(others).filter(id=>looks[id])
-    .map(id=>({id,p:others[id],sim:Math.max(...looks[id].map(h=>alike(h,sig)))}))
-    .sort((p,q)=>q.sim-p.sim)[0];
-  return best&&best.sim>=.65?best:null;
+function signature({bbox:[x,y,w,h],torso,legs}){
+  const hist=colours(torso||[x+w*.3,y+h*.22,w*.4,h*.45]);
+  // legs only when they are really in the picture
+  const low=torso?legs:(y+h<$('cam').videoHeight-4?[x+w*.3,y+h*.62,w*.4,h*.25]:null);
+  if(low) hist.legs=colours(low);
+  return hist;
 }
-let scanId=null;
-function scanTarget(){
-  const ids=Object.keys(others);
-  if(!ids.includes(scanId)||looks[scanId]?.length>=3) scanId=ids.find(id=>(looks[id]?.length||0)<3)||ids[0]||null;
-  return scanId;
+const overlap=(p,q)=>p.reduce((n,v,i)=>n+Math.min(v,q[i]),0);
+const alike=(p,q)=>p.legs&&q.legs?overlap(p,q)*.65+overlap(p.legs,q.legs)*.35:overlap(p,q);
+// histogram bins that each declared shirt colour falls into
+const SHIRTS={red:[11,0],orange:[0,1,2],yellow:[1,2,3],green:[3,4,5,6],blue:[6,7,8],purple:[8,9,10],pink:[10,11],black:[12],grey:[13,14],white:[14,15]};
+function lookScore(id,p,sig){
+  const scores=[];
+  if(SHIRTS[p.shirt]) scores.push(Math.min(1,SHIRTS[p.shirt].reduce((n,i)=>n+sig[i],0)*1.3));
+  if(looks[id]) scores.push(Math.max(...looks[id].map(h=>alike(h,sig))));
+  return scores.length?Math.max(...scores):null;
 }
-function scanLabel(){
-  const id=scanTarget(); $('scan').hidden=mode==='gps'||!id;
-  if(id) $('scan').textContent='สแกน '+others[id].name+' '+Math.min(3,looks[id]?.length||0)+'/3';
-}
-$('scan').onclick=()=>{
-  const id=scanTarget(), box=personAtCenter();
-  if(!box) return say('เล็งให้กรอบกลางอยู่บนตัวเพื่อนก่อน');
-  if(looks[id]?.length>=3) delete looks[id];
-  (looks[id]=looks[id]||[]).push(signature(box));
-  say('สแกน '+others[id].name+' แล้ว '+looks[id].length+'/3'); scanLabel();
-};
 
-/* pick which friend was hit */
-function findTarget(){
-  const alive=Object.entries(others).filter(([,p])=>p.hp>0&&Date.now()-p.seen<6000);
-  const scored=alive.map(([id,p])=>{
-    let off=999,dist=0;
-    if(heading!=null&&me.lat!=null&&p.lat!=null){ const l=locate(p); off=angleDiff(heading,l.bearing); dist=l.dist; }
-    return {id,p,off,dist};
-  }).sort((a,b)=>a.off-b.off);
-  const mate=x=>me.team&&x.p.team===me.team;
-  if(mode!=='gps'){
-    const seen=recognise(); if(!seen) return null;
-    const x=scored.find(q=>q.id===seen.id);
-    if(!x||mate(x)) return null;
-    return mode==='ai'||x.off===999||x.dist<me.acc+x.p.acc+5||x.off<=35?x:null;
+/* pick which friend is in the sights */
+function measure([id,p]){
+  let off=null, dist=null, err=0;
+  if(heading!=null&&me.lat!=null&&p.lat!=null){
+    const l=locate(p); off=angleDiff(heading,l.bearing); dist=l.dist;
+    err=Math.hypot(me.acc,p.acc);
   }
-  // if a team mate is the one in front of us, the shot does nothing
-  if(scored[0]&&mate(scored[0])&&scored[0].off<25) return null;
-  const foes=scored.filter(x=>!mate(x));
-  const t=foes[0];
-  if(!t) return null;
-  const cone=Math.min(30,8+Math.atan2(me.acc+t.p.acc,Math.max(t.dist,1))*180/Math.PI/3);
-  return t.off<=cone&&t.dist<200?t:null;
+  // how many degrees the direction to this player may be wrong
+  const spread=off==null?180:Math.atan2(err,Math.max(dist,1))*180/Math.PI;
+  return {id,p,off,dist,err,spread};
+}
+function findTarget(){
+  const all=Object.entries(others).filter(([,p])=>p.hp>0&&Date.now()-p.seen<6000).map(measure);
+  const mate=x=>!!me.team&&x.p.team===me.team;
+  if(mode==='gps'){
+    const ranked=all.filter(x=>x.off!=null&&x.dist<200)
+      .map(x=>({...x,score:x.off/Math.min(35,Math.max(8,6+x.spread*.6))})).sort((a,b)=>a.score-b.score);
+    const t=ranked[0];
+    return t&&t.score<=1&&!mate(t)?t:null;
+  }
+  const box=personAtCenter(), tag=tagInSights(box);
+  if(tag){
+    const owners=all.filter(x=>x.p.tag===tag.id);
+    if(owners.length===1) return mate(owners[0])?null:{...owners[0],tagged:true,sig:box&&signature(box),zone:box?box.zone:'body'};
+  }
+  if(!box) return null;
+  const sig=signature(box);
+  const ranked=all.filter(x=>mode==='ai'||x.off==null||x.dist<=x.err+5||x.off<=Math.max(35,x.spread*1.5))
+    .map(x=>{
+      const width=Math.min(180,Math.max(15,10+x.spread));
+      const direction=x.off==null?1:Math.min(6,(x.off/width)**2);
+      const sim=lookScore(x.id,x.p,sig);
+      return {...x,sig,score:direction+(sim==null?1.6:(1-sim)*4)};
+    }).sort((a,b)=>a.score-b.score);
+  let t=ranked[0];
+  // too close to call between a team mate and an enemy: count the enemy
+  if(t&&mate(t)) t=ranked.find(x=>!mate(x)&&x.score-t.score<.3);
+  return t?{...t,zone:box.zone}:null;
+}
+// remember the clothes only when it is clear who was hit
+function learn(t){
+  if(!t.sig) return;
+  const rest=Object.entries(others).filter(([id,p])=>id!==t.id&&p.hp>0).map(measure);
+  const sure=t.tagged||!rest.length||(t.off!=null&&t.off<15&&t.dist>t.err&&rest.every(x=>x.off!=null&&x.off>45));
+  if(sure) looks[t.id]=[...(looks[t.id]||[]),t.sig].slice(-6);
+}
+function showLock(){
+  const t=findTarget();
+  $('cross').classList.toggle('ok',!!t);
+  $('cross').dataset.n=t?t.p.name+(t.zone?' · '+ZONE[t.zone][1]:'')+(t.dist!=null&&t.dist>t.err?' '+Math.round(t.dist)+'ม.':''):'';
 }
 
 function shoot(){
@@ -442,9 +592,8 @@ function shoot(){
   if(hunt) huntShot();
   else{
     const t=findTarget();
-    if(!t&&mode!=='gps'&&Object.keys(others).some(id=>!looks[id])&&aimedAtPerson()) say('กดปุ่มสแกนเพื่อนก่อนถึงจะยิงโดน');
-    if(t){ send({t:'hit',to:t.id,dmg:w.dmg}); marker(); say('โดน '+t.p.name+' -'+w.dmg); }
-    else if(!Object.keys(others).length&&aimedAtPerson()){ marker(); say('โดนตัวคน (ทดสอบ)'); }
+    if(t){ const [mult,part]=ZONE[t.zone]||[1,''], dmg=Math.round(w.dmg*mult); learn(t); send({t:'hit',to:t.id,dmg}); marker(); say('โดน'+part+' '+t.p.name+' -'+dmg); }
+    else if(!Object.keys(others).length){ const seen=mode!=='gps'&&tagInSights(personAtCenter()); const b=mode!=='gps'&&personAtCenter(); if(b){ marker(); say('โดน'+(ZONE[b.zone]?.[1]||'ตัวคน')+(seen?' · ป้าย '+seen.id:'')+' (ทดสอบ)'); } }
   }
   draw();
 }
@@ -518,10 +667,10 @@ function draw(){
     const d=me.lat!=null&&p.lat!=null?' '+Math.round(locate(p).dist)+'ม.':'';
     return `${p.team?(p.team==='A'?'🔵':'🔴'):''}${p.name} ❤${p.hp}${d}`;
   });
-  scanLabel();
+  if(mode==='gps') showLock();
   if(hunt) return;
   const score=t=>[me,...Object.values(others)].filter(p=>p.team===t).reduce((n,p)=>n+p.kills,0);
-  $('top').textContent=(me.team?`🔵${score('A')} : ${score('B')}🔴 · `:'')+(room?'ห้อง '+room+' · ':'')+'กำจัด '+me.kills+(list.length?' · '+list.join(' | '):'');
+  $('top').textContent=(mode!=='ai'?(me.lat==null?'รอ GPS… · ':'GPS ±'+Math.round(me.acc)+'ม. · '):'')+(me.team?`🔵${score('A')} : ${score('B')}🔴 · `:'')+(room?'ห้อง '+room+' · ':'')+'กำจัด '+me.kills+(list.length?' · '+list.join(' | '):'');
 }
 
 const fsElement=()=>document.fullscreenElement||document.webkitFullscreenElement;
@@ -537,6 +686,18 @@ document.addEventListener('fullscreenchange',syncFull);
 document.addEventListener('webkitfullscreenchange',syncFull);
 syncFull();
 
+// downloaded once, and started early so the game opens sooner
+let aiLoading=null, aiLight=false;
+function loadAI(){
+  // a different picture-quality choice needs the other model
+  if(aiLight!==smooth){ aiLight=smooth; model=null; aiLoading=null; }
+  if(model) return Promise.resolve(model);
+  if(!window.cocoSsd) return Promise.reject(new Error('no ai'));
+  aiLoading=aiLoading||cocoSsd.load({base:smooth?'lite_mobilenet_v2':'mobilenet_v2'})
+    .catch(()=>cocoSsd.load({base:'lite_mobilenet_v2'}))
+    .then(m=>model=model||m).catch(e=>{ aiLoading=null; throw e; });
+  return aiLoading;
+}
 async function start(kind){
   const buttons=[...document.querySelectorAll('.mode button'),$('join')];
   if(!buttons[0].disabled) roomType=me.team?'team':'ffa';
@@ -547,21 +708,24 @@ async function start(kind){
   goFull();
   try{
     audio=audio||new (window.AudioContext||window.webkitAudioContext)(); audio.resume(); loadClips();
-    mode=kind==='drone'?'gps':$('mode').value; smooth=$('quality').value==='smooth'; me.name=$('name').value.trim()||'ผู้เล่น '+me.id.slice(0,3);
+    mode=kind==='drone'?'gps':$('mode').value; smooth=$('quality').value==='smooth'; me.name=$('name').value.trim()||'ผู้เล่น '+me.id.slice(0,3); try{localStorage.setItem('arName',$('name').value.trim());}catch(e){} me.shirt=$('shirt').value; me.tag=+$('tag').value||0; try{localStorage.setItem('arTag',me.tag||'');}catch(e){} try{localStorage.setItem('arShirt',me.shirt);}catch(e){}
     await startSensors();
     if(!navigator.mediaDevices) throw new Error('กล้องใช้ได้เฉพาะเมื่อเปิดผ่านลิงก์ https');
-    await openCam({facingMode:{ideal:'environment'}});
+    const online=kind!=='solo'&&kind!=='drone';
+    if(mode!=='gps'&&!window.cocoSsd) throw new Error('โหลด AI ไม่ได้ เช็กอินเทอร์เน็ต');
+    say(online?'กำลังเข้าห้อง…':'กำลังเปิดกล้อง…');
+    const results=await Promise.allSettled([openCam({facingMode:{ideal:'environment'}}), online?openRoom(kind==='join'?code:null):null]);
+    const failed=results.find(r=>r.status==='rejected'); if(failed) throw failed.reason;
+    ready=true;
     if(mode!=='gps'){
-      if(!window.cocoSsd) throw new Error('โหลด AI ไม่ได้ เช็กอินเทอร์เน็ต');
-      say('กำลังโหลด AI…');
-      model=model||await cocoSsd.load({base:smooth?'lite_mobilenet_v2':'mobilenet_v2'}).catch(()=>cocoSsd.load({base:'lite_mobilenet_v2'}));
+      loadAI().catch(()=>say('โหลด AI ไม่ได้ เช็กอินเทอร์เน็ต'));
+      if(!smooth) loadPose();
     }
-    if(kind!=='solo'&&kind!=='drone'){ say('กำลังเชื่อมต่อ…'); await openRoom(kind==='join'?code:null); }
     setInterval(()=>{ for(const id in others) if(Date.now()-others[id].seen>15000) delete others[id]; sendState(); draw(); lobby(); announce(); },700);
     if(kind==='solo'||kind==='drone') return enter(kind==='drone');
     if(!started){ closeJoin(); $('menu').style.display='none'; $('lobby').style.display='flex'; lobby(); }
   }catch(e){
-    closeRoom();
+    closeRoom(); ready=false;
     say(e.name==='NotAllowedError'?'ต้องอนุญาตให้ใช้กล้องก่อน':e.message);
     buttons.forEach(b=>b.disabled=false);
   }
@@ -579,12 +743,11 @@ $('search').onclick=()=>{
   stopSearch();
   if(typeof mqtt==='undefined'||!navigator.geolocation) return say('เครื่องนี้ค้นหาไม่ได้');
   say('กำลังหาตำแหน่ง…');
-  const type=me.team?'team':'ffa';
   navigator.geolocation.getCurrentPosition(({coords})=>{
     if(!$('joinbox').classList.contains('sel')) return;
     const a=Math.round(coords.latitude*100), b=Math.round(coords.longitude*100);
     finder=mqtt.connect('wss://broker.emqx.io:8084/mqtt');
-    finder.on('connect',()=>{ for(const i of[-1,0,1]) for(const j of[-1,0,1]) finder.subscribe(cellTopic(type,a+i,b+j)); say('กำลังค้นหา… ให้เจ้าของห้องเปิด "ให้คนใกล้เคียงค้นเจอ"'); });
+    finder.on('connect',()=>{ for(const i of[-1,0,1]) for(const j of[-1,0,1]) for(const t of['ffa','team']) finder.subscribe(cellTopic(t,a+i,b+j)); say('กำลังค้นหา… ให้เจ้าของห้องเปิด "ให้คนใกล้เคียงค้นเจอ"'); });
     finder.on('message',(_,data)=>{ try{ const m=JSON.parse(data.toString()); if(/^[A-Z2-9]{6}$/.test(m.code)) found[m.code]={name:clean(m.name).slice(0,10),seen:Date.now()}; }catch(e){} });
     let shown='';
     finderTimer=setInterval(()=>{
@@ -607,6 +770,7 @@ $('public').onclick=()=>{ isPublic=!isPublic; lobby(); };
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{ me.team=b.dataset.team; start(b.dataset.go); });
 function enter(drone){
   if(started) return;
+  $('invbox').classList.remove('sel');
   started=true; $('menu').style.display=$('lobby').style.display='none'; $('hud').style.display='block'; document.body.classList.add('play');
   navigator.wakeLock?.request('screen').catch(()=>{});
   loadGun(); pick(gi); if(drone) startHunt(); detect(); sendState();
@@ -619,7 +783,7 @@ function lobby(){
   $('slots').innerHTML=Array.from({length:Math.max(4,Math.ceil(all.length/4)*4)},(_,i)=>{
     const p=all[i]; if(!p) return '<div class="slot">+ รอเพื่อน</div>';
     const c=p.team==='A'?'#4aa8ff':p.team==='B'?'#ff5a5a':'#ffb321';
-    return `<div class="slot" style="border:3px solid ${c}">${clean(p.name)}<br>${p===me?'(คุณ)':p.host?'โฮสต์':'พร้อม'}</div>`;
+    return `<div class="slot" style="border:3px solid ${c}">${clean(p.name)}<br>${p===me?'(คุณ)':p.host?'โฮสต์':'พร้อม'}${p.tag?' · ป้าย '+(+p.tag):''}</div>`;
   }).join('');
   $('side').hidden=!me.team; $('public').hidden=!isHost;
   $('public').textContent='ให้คนใกล้เคียงค้นเจอ: '+(isPublic?'เปิด':'ปิด');
@@ -635,6 +799,7 @@ document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{
 });
 function best(){ try{ return +localStorage.getItem('arDroneBest')||0; }catch(e){ return 0; } }
 $('solo').onclick=()=>start('solo');
+try{ $('shirt').value=localStorage.getItem('arShirt')||''; $('tag').value=localStorage.getItem('arTag')||''; }catch(e){}
 let fireTimer;
 function stopFire(){ clearInterval(fireTimer); }
 $('fire').onpointerdown=e=>{ e.preventDefault(); $('fire').setPointerCapture(e.pointerId); stopFire(); shoot(); fireTimer=setInterval(shoot,gun().delay+5); };
@@ -643,9 +808,9 @@ document.addEventListener('visibilitychange',stopFire);
 addEventListener('contextmenu',e=>e.preventDefault());
 
 /* speed: slow phones get a smaller picture, a lighter model and fewer checks */
-let smooth=false, detectGap=300, slow=0;
+let smooth=false, detectGap=300, slow=0, cssZoom=1;
 async function goSmooth(){
-  smooth=true; resizeGun?.();
+  smooth=true; poser=null; resizeGun?.();
   try{ await $('cam').srcObject?.getVideoTracks()[0].applyConstraints({width:{ideal:960},height:{ideal:540},frameRate:{ideal:30,max:30}}); }catch(e){}
   if(mode!=='gps'&&window.cocoSsd) try{ model=await cocoSsd.load({base:'lite_mobilenet_v2'}); say('ปรับเป็นโหมดลื่นให้แล้ว'); }catch(e){}
 }
@@ -677,7 +842,7 @@ async function setZoom(z){
     const base=c.min>1?c.min:1, target=Math.max(c.min,Math.min(c.max,base*z));
     try{ await track.applyConstraints({advanced:[{zoom:target}]}); optical=target/base; }catch(e){}
   }
-  $('cam').style.transform=`scale(${z/optical})`; $('zcycle').textContent='🔍 '+(+z.toFixed(2))+'x';
+  cssZoom=Math.max(1,z/optical); $('cam').style.transform=`scale(${z/optical})`; $('zcycle').textContent='🔍 '+(+z.toFixed(2))+'x';
   document.querySelectorAll('#zoom [data-z]').forEach(b=>b.classList.toggle('sel',+b.dataset.z===z));
 }
 document.querySelectorAll('#zoom [data-z]').forEach(b=>b.onclick=()=>{ baseZoom=+b.dataset.z; setAim(false); });
@@ -879,6 +1044,31 @@ $('more').onclick=()=>$('zoom').classList.toggle('open');
 $('zcycle').onclick=()=>{ const z=[1,1.5,2,3]; baseZoom=z[(z.indexOf(baseZoom)+1)%4]; setAim(false); };
 WEAPONS.forEach((w,i)=>{ const b=document.createElement('button'); b.innerHTML=`${art(w.id)}${w.name}<small>ดาเมจ ${w.dmg} · ${w.mag} นัด</small>`; b.onclick=()=>pick(i); $('guns').append(b); });
 pick(0);
+try{ $('name').value=localStorage.getItem('arName')||''; }catch(e){}
+$('code').oninput=()=>{ $('code').value=$('code').value.toUpperCase().replace(/[^A-Z2-9]/g,''); if($('code').value.length===6) start('join'); };
+// openExternalBrowser makes LINE open the link in a real browser, where the camera works
+const inviteLink=()=>location.origin+location.pathname+'?openExternalBrowser=1#join='+room;
+const hosted=location.protocol==='https:';
+$('invite').onclick=()=>{
+  $('invcode').textContent='รหัสห้อง '+room;
+  $('qr').textContent=''; $('share').hidden=!hosted;
+  if(hosted&&window.qrcode){ const q=qrcode(0,'M'); q.addData(inviteLink()); q.make(); $('qr').innerHTML=q.createImgTag(6,0); }
+  $('invbox').classList.add('sel');
+};
+$('invx').onclick=()=>$('invbox').classList.remove('sel');
+$('share').onclick=async()=>{
+  try{
+    if(navigator.share) await navigator.share({title:'AR Shooter',text:'เข้าห้อง '+room,url:inviteLink()});
+    else{ await navigator.clipboard.writeText(inviteLink()); say('คัดลอกลิงก์แล้ว'); }
+  }catch(e){}
+};
+// opened from an invite: only the join button is left to press
+const invited=location.hash.match(/^#join=([A-Z2-9]{6})$/);
+if(invited){
+  $('code').value=invited[1]; $('jointitle').textContent='เข้าร่วมห้อง '+invited[1]; $('joinbox').classList.add('sel');
+  history.replaceState(null,'',location.pathname+location.search);
+}
+setTimeout(()=>{ if($('mode').value!=='gps') loadAI().catch(()=>{}); },1500);
 $('respawn').onclick=()=>{ me.hp=100; WEAPONS.forEach((w,i)=>mags[i]=w.mag); $('dead').style.display='none'; sendState(); draw(); };
 </script>
 </body>
